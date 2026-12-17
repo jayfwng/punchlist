@@ -124,16 +124,16 @@ function back() {
   if (cur && cur.name !== 'dash') { setTab('home'); return true; }
   return false;
 }
-const ROOT = { home: 'dash', all: 'all', settings: 'settings' };
-function setTab(t) { if (ALL_ST) ALL_ST.sel = null; stack = [{ name: ROOT[t], params: {} }]; ctx = {}; render(); window.scrollTo(0, 0); }
-function tabOf(name) { return name === 'all' ? 'all' : name === 'settings' ? 'settings' : 'home'; }
-const TAB_VIEWS = ['dash', 'projects', 'list', 'all', 'settings'];
+const ROOT = { home: 'dash', all: 'all', review: 'review', settings: 'settings' };
+function setTab(t) { if (ALL_ST) ALL_ST.sel = null; if (REV && t !== 'review') REV.y = 0; stack = [{ name: ROOT[t], params: {} }]; ctx = {}; render(); window.scrollTo(0, 0); }
+function tabOf(name) { return name === 'all' ? 'all' : name === 'review' ? 'review' : name === 'settings' ? 'settings' : 'home'; }
+const TAB_VIEWS = ['dash', 'projects', 'list', 'all', 'review', 'settings'];
 window.onBack = back;
 
 function render() {
   const cur = stack[stack.length - 1];
   const app = $('#app');
-  const views = { dash: vDash, projects: vProjects, setup: vSetup, list: vList, floor: vFloor, item: vItem, export: vExport, all: vAll, settings: vSettings };
+  const views = { dash: vDash, projects: vProjects, setup: vSetup, list: vList, floor: vFloor, item: vItem, export: vExport, all: vAll, review: vReview, settings: vSettings };
   app.innerHTML = '';
   (views[cur.name] || vDash)(app, cur.params);
   const tabs = TAB_VIEWS.includes(cur.name);
@@ -142,7 +142,7 @@ function render() {
     const t = tabOf(cur.name);
     const nav = document.createElement('nav');
     nav.className = 'tabbar';
-    nav.innerHTML = [['home', ICON.home, '홈'], ['all', ICON.list, '점검목록'], ['settings', ICON.gear, '설정']]
+    nav.innerHTML = [['home', ICON.home, '홈'], ['all', ICON.list, '점검목록'], ['review', ICON.check, '조치 검수'], ['settings', ICON.gear, '설정']]
       .map(([k, ic, label]) => `<button class="${t === k ? 'on' : ''}" data-tab="${k}">${ic}<span>${label}</span></button>`).join('');
     nav.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
     app.appendChild(nav);
@@ -170,6 +170,7 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h12"/><path d="M9 12h12"/><path d="M9 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 13l2 2 4-4"/></svg>',
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
 };
 
@@ -235,13 +236,7 @@ function promptDialog(title, placeholder = '', value = '') {
   });
 }
 function lightbox(id) {
-  const d = document.createElement('div');
-  d.className = 'lightbox';
-  d.innerHTML = `<img src="${photoUrl(id)}"><button class="iconbtn close">✕</button>`;
-  const m = { el: d, onClose: null };
-  d.onclick = () => closeTopModal();
-  $('#modal-root').appendChild(d);
-  modals.push(m);
+  gallery([{ id, label: '' }]);
 }
 
 // 전역 클릭 위임: data-act="back"
@@ -338,7 +333,7 @@ function vSetup(app, { id }) {
   if (editing) $('#del', app).onclick = async () => {
     const ok = await confirmDialog('현장 삭제', `"${editing.name}"의 하자 ${editing.items.length}건과 사진이 모두 삭제됩니다.\n되돌릴 수 없습니다.`, '삭제', true);
     if (!ok) return;
-    editing.items.forEach(i => (i.photos || []).forEach(ph => N && N.deletePhoto(ph.id)));
+    editing.items.forEach(i => [...(i.photos || []), ...(i.after || [])].forEach(ph => N && N.deletePhoto(ph.id)));
     DB.projects = DB.projects.filter(x => x !== editing);
     if (DB.settings.currentId === editing.id) DB.settings.currentId = null;
     saveDB();
@@ -396,7 +391,7 @@ function vList(app, { id, cat }) {
         const ph = orderedPhotos(i);
         return `<div class="card item" data-iid="${i.id}">
           <div class="thumb" style="${ph[0] ? `background-image:url('${thumbUrl(ph[0].id)}')` : ''}">${ph[0] ? (ph.length > 1 ? `<span class="n">📷${ph.length}</span>` : '') : '📷'}</div>
-          <div class="body"><div class="where"><span class="no">${all.indexOf(i) + 1}</span>${esc(i.floor)} · ${esc(i.location)}${i.equipment ? ' · ' + esc(i.equipment) : ''}${i.done ? '<span class="badge">완료</span>' : ''}</div>
+          <div class="body"><div class="where"><span class="no">${all.indexOf(i) + 1}</span>${esc(i.floor)} · ${esc(i.location)}${i.equipment ? ' · ' + esc(i.equipment) : ''}${i.done ? '<span class="badge">완료</span>' : i.check === 'ng' ? '<span class="badge ng">보완</span>' : ''}</div>
           <div class="issue">${esc(i.issue) || '<span style="color:var(--ink3)">(내용 없음)</span>'}</div></div></div>`;
       }).join('')}
       ${all.length ? '' : `<div class="empty"><div class="big">🔍</div><p><b>${c.name} 하자가 아직 없습니다</b><br>아래 <b>＋ 하자 등록</b>을 눌러 층을 고르고 기록하세요.</p></div>`}
@@ -451,7 +446,7 @@ function itemCard(p, i, showCat, opt = {}) {
   return `<div class="card item ${on ? 'selected' : ''}" data-iid="${i.id}" data-cat="${i.cat}" style="--c:${c.color}">
     ${sel ? `<span class="chk">✓</span>` : ''}
     <div class="thumb" style="${ph[0] ? `background-image:url('${thumbUrl(ph[0].id)}')` : ''}">${ph[0] ? (ph.length > 1 ? `<span class="n">📷${ph.length}</span>` : '') : '📷'}</div>
-    <div class="body"><div class="where">${tag}<span class="no">${numberOf(p, i)}</span>${hl(i.floor, q)} · ${hl(i.location, q)}${i.equipment ? ' · ' + hl(i.equipment, q) : ''}${i.done ? '<span class="badge">완료</span>' : ''}</div>
+    <div class="body"><div class="where">${tag}<span class="no">${numberOf(p, i)}</span>${hl(i.floor, q)} · ${hl(i.location, q)}${i.equipment ? ' · ' + hl(i.equipment, q) : ''}${i.done ? '<span class="badge">완료</span>' : i.check === 'ng' ? '<span class="badge ng">보완</span>' : ''}</div>
     <div class="issue">${hl(i.issue, q) || '<span style="color:var(--ink3)">(내용 없음)</span>'}</div>${extra}</div></div>`;
 }
 let ALL_ST = null;
@@ -474,7 +469,7 @@ function vAll(app) {
   const filtered = () => {
     const q = qOf();
     return base.filter(i => (!st.floor || i.floor === st.floor) &&
-        (!st.status || (st.status === 'done' ? i.done : !i.done)) &&
+        (!st.status || (st.status === 'done' ? i.done : st.status === 'ng' ? i.check === 'ng' : !i.done)) &&
         (!st.photo || PHOTO_F[st.photo][1]((i.photos || []).length)) &&
         (!q || [i.floor, i.location, i.equipment, i.issue, i.company, i.action].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => CATS.findIndex(c => c.key === a.cat) - CATS.findIndex(c => c.key === b.cat) || a.createdAt - b.createdAt);
@@ -488,7 +483,7 @@ function vAll(app) {
         ${CATS.map(c => { const n = p.items.filter(i => i.cat === c.key).length; return `<button class="chip ${st.cat === c.key ? 'on' : ''}" data-c="${c.key}" style="${st.cat === c.key ? `background:${c.color};border-color:${c.color}` : ''}">${c.name} ${n}</button>`; }).join('')}</div>
       <div class="chiprow">
         <select class="sel ${st.floor ? 'on' : ''}" id="fl"><option value="">층 전체</option>${floors.map(f => `<option ${st.floor === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
-        <select class="sel ${st.status ? 'on' : ''}" id="stt"><option value="">상태 전체</option><option value="open" ${st.status === 'open' ? 'selected' : ''}>진행중</option><option value="done" ${st.status === 'done' ? 'selected' : ''}>조치완료</option></select>
+        <select class="sel ${st.status ? 'on' : ''}" id="stt"><option value="">상태 전체</option><option value="open" ${st.status === 'open' ? 'selected' : ''}>진행중</option><option value="ng" ${st.status === 'ng' ? 'selected' : ''}>보완필요</option><option value="done" ${st.status === 'done' ? 'selected' : ''}>조치완료</option></select>
         <select class="sel ${st.photo ? 'on' : ''}" id="pho"><option value="">사진 전체</option>${Object.keys(PHOTO_F).map(k => `<option value="${k}" ${st.photo === k ? 'selected' : ''}>${PHOTO_F[k][0]} (${base.filter(i => PHOTO_F[k][1]((i.photos || []).length)).length})</option>`).join('')}</select>
       </div>
     </div>
@@ -609,6 +604,257 @@ function vAll(app) {
   };
 }
 
+// ======================================================================= 조치 검수
+/** 검수 상태: todo(미검수) | ng(보완필요) | ok(확인완료) */
+function stOf(i) { return i.check === 'ng' ? 'ng' : i.done ? 'ok' : 'todo'; }
+const STN = { todo: '미검수', ng: '보완필요', ok: '확인완료' };
+const AFTER_KEY = 'pl_after';
+
+let REV = null;
+function vReview(app) {
+  const p = curProject();
+  if (!p) {
+    app.innerHTML = topbar('조치 검수', '', { backBtn: false }) + `<div class="page"><div class="empty"><div class="big">✅</div><p><b>먼저 현장을 등록하세요</b></p></div></div>`;
+    return;
+  }
+  if (!REV || REV.pid !== p.id) REV = { pid: p.id, floor: '', cat: '', show: '', y: 0 };
+  const st = REV;
+  const order = [...elevUnits(p), ...floorsOf(p)];
+  const fIdx = f => order.indexOf(f) + 1 || 999;
+  const cIdx = i => CATS.findIndex(c => c.key === i.cat);
+  const sorted = [...p.items].sort((a, b) => fIdx(a.floor) - fIdx(b.floor) || String(a.floor).localeCompare(String(b.floor)) || cIdx(a) - cIdx(b) || a.createdAt - b.createdAt);
+  const scope = () => sorted.filter(i => !st.cat || i.cat === st.cat);
+  if (st.floor && !scope().some(i => i.floor === st.floor)) st.floor = '';
+  const list = scope().filter(i => (!st.floor || i.floor === st.floor) && (!st.show || stOf(i) === st.show));
+
+  app.innerHTML = topbar('조치 검수', esc(p.name), { backBtn: false }) +
+    `<div class="filters rvfilters" id="rvhead"></div>
+    <div class="page" style="padding-top:12px">
+      <div id="rvlist">${list.length ? listHtml(list) : ''}</div>
+      ${list.length ? '' : `<div class="empty"><div class="big">${p.items.length ? '🎉' : '📋'}</div><p>${p.items.length ? (st.show === 'todo' ? '<b>이 조건의 미검수 하자가 없습니다</b>' : '조건에 맞는 하자가 없습니다') : '<b>기록된 하자가 없습니다</b>'}</p></div>`}
+    </div>`;
+
+  function listHtml(items) {
+    let out = '', last = null;
+    items.forEach(i => {
+      if (!st.floor && i.floor !== last) {
+        last = i.floor;
+        const fs = scope().filter(x => x.floor === i.floor), ok = fs.filter(x => stOf(x) === 'ok').length;
+        out += `<div class="rvsec" data-sec="${esc(i.floor)}"><b>${esc(i.floor)}</b><span>${ok}/${fs.length} 확인</span></div>`;
+      }
+      out += revCard(p, i);
+    });
+    return out;
+  }
+
+  const drawHead = () => {
+    const sc = scope();
+    const floors = [...new Set(sc.map(i => i.floor))];
+    const inFloor = sc.filter(i => !st.floor || i.floor === st.floor);
+    const cnt = k => inFloor.filter(i => stOf(i) === k).length;
+    const ok = cnt('ok'), n = inFloor.length;
+    $('#rvhead').innerHTML = `
+      <div class="rvprog"><div class="t"><b>${st.floor ? esc(st.floor) : '전체'}${st.cat ? ' · ' + CAT[st.cat].name : ''}</b> 확인 <b style="color:var(--ok)">${ok}</b>/${n}${cnt('ng') ? ` · 보완 <b style="color:var(--accent-d)">${cnt('ng')}</b>` : ''}</div>
+        <div class="progress"><i style="width:${n ? ok / n * 100 : 0}%"></i></div></div>
+      <div class="chiprow"><button class="chip ${st.floor ? '' : 'on'}" data-fl="">전체층</button>${floors.map(f => {
+        const fs = sc.filter(i => i.floor === f), fo = fs.filter(i => stOf(i) === 'ok').length;
+        return `<button class="chip ${st.floor === f ? 'on' : ''} ${fo === fs.length ? 'alldone' : ''}" data-fl="${esc(f)}">${esc(f)} <small>${fo === fs.length ? '✓' : `${fo}/${fs.length}`}</small></button>`;
+      }).join('')}</div>
+      <div class="chiprow"><button class="chip sm ${st.cat ? '' : 'on'}" data-c="">전체 공종</button>${CATS.filter(c => p.items.some(i => i.cat === c.key)).map(c =>
+        `<button class="chip sm ${st.cat === c.key ? 'on' : ''}" data-c="${c.key}" style="${st.cat === c.key ? `background:${c.color};border-color:${c.color}` : ''}">${c.name}</button>`).join('')}</div>
+      <div class="seg">${[['', '전체', n], ['todo', '미검수', cnt('todo')], ['ng', '보완필요', cnt('ng')], ['ok', '확인완료', ok]].map(([k, t, c]) =>
+        `<button class="${st.show === k ? 'on' : ''} s-${k || 'all'}" data-show="${k}">${t} <b>${c}</b></button>`).join('')}</div>`;
+    $$('[data-fl]', app).forEach(b => b.onclick = () => { st.floor = b.dataset.fl; reset(); });
+    $$('[data-c]', app).forEach(b => b.onclick = () => { st.cat = b.dataset.c; reset(); });
+    $$('[data-show]', app).forEach(b => b.onclick = () => { st.show = b.dataset.show; reset(); });
+    // 선택한 층 칩이 보이도록
+    const on = $('#rvhead [data-fl].on'); if (on && on.scrollIntoView && st.floor) on.parentElement.scrollLeft = on.offsetLeft - 40;
+  };
+  const reset = () => { st.y = 0; render(); window.scrollTo(0, 0); };
+  const redrawCard = iid => {
+    const it = p.items.find(x => x.id === iid), el = $(`#rv-${iid}`);
+    if (!it || !el) return;
+    el.outerHTML = revCard(p, it);
+    bind($(`#rv-${iid}`));
+    const sec = $(`.rvsec[data-sec="${CSS.escape(it.floor)}"] span`);
+    if (sec) { const fs = scope().filter(x => x.floor === it.floor); sec.textContent = `${fs.filter(x => stOf(x) === 'ok').length}/${fs.length} 확인`; }
+    drawHead();
+  };
+  ctx.redrawCard = redrawCard;
+  const touch = it => { it.updatedAt = Date.now(); p.updatedAt = it.updatedAt; saveDB(); };
+
+  function bind(card) {
+    const iid = card.dataset.iid, it = () => p.items.find(x => x.id === iid);
+    $$('[data-g]', card).forEach(t => t.onclick = () => {
+      const i = it();
+      const all = [...orderedPhotos(i).map(x => ({ id: x.id, label: '지적 사진' })), ...(i.after || []).map(x => ({ id: x.id, label: '조치 사진' }))];
+      gallery(all, +t.dataset.g, `${CAT[i.cat].name} No.${numberOf(p, i)} · ${i.floor} · ${i.location}`);
+    });
+    $('[data-a="ok"]', card).onclick = () => {
+      const i = it();
+      if (stOf(i) === 'ok') {
+        i.done = false; i.check = ''; if (i.autoDate) { i.actionDate = ''; i.autoDate = false; }
+        toast('확인 취소 · 미검수로 되돌림');
+      } else {
+        i.done = true; i.check = 'ok'; i.checkedAt = Date.now();
+        if (!i.actionDate) { i.actionDate = today(); i.autoDate = true; }
+        toast(`✓ No.${numberOf(p, i)} 확인완료`);
+      }
+      touch(i); redrawCard(iid);
+    };
+    $('[data-a="ng"]', card).onclick = () => {
+      const i = it(), was = stOf(i) === 'ng';
+      openModal(`<h3>보완 필요</h3><p>${esc(i.floor)} · ${esc(i.location)}\n${esc(i.issue)}</p>
+        <div class="field"><label>보완 요청 내용 <small>선택 · 엑셀 조치내역 칸에 함께 기록</small></label>
+        <textarea class="input" id="ngnote" rows="3" placeholder="예: 코킹 재시공 필요, 오염 제거 안 됨">${esc(i.checkNote || '')}</textarea>
+        <div class="sugs">${['재시공 필요', '마감 불량', '오염 제거 필요', '미조치', '일부만 조치됨'].map(v => `<button class="chip" data-ngp="${v}">＋${v}</button>`).join('')}</div></div>
+        <div class="acts">${was ? '<button class="btn ghost" id="ngclear">보완 해제</button>' : '<button class="btn ghost" id="ngcancel">취소</button>'}<button class="btn primary" id="ngsave">보완필요로 저장</button></div>`, el => {
+        const ta = $('#ngnote', el);
+        $$('[data-ngp]', el).forEach(b => b.onclick = () => { ta.value = ta.value.trim() ? ta.value.trim() + ', ' + b.dataset.ngp : b.dataset.ngp; });
+        if ($('#ngcancel', el)) $('#ngcancel', el).onclick = () => closeTopModal();
+        if ($('#ngclear', el)) $('#ngclear', el).onclick = () => {
+          i.check = ''; closeTopModal(); touch(i); redrawCard(iid); toast('보완 해제 · 미검수로 되돌림');
+        };
+        $('#ngsave', el).onclick = () => {
+          i.check = 'ng'; i.checkNote = ta.value.trim(); i.done = false; i.checkedAt = Date.now();
+          if (i.autoDate) { i.actionDate = ''; i.autoDate = false; }
+          closeTopModal(); touch(i); redrawCard(iid); toast(`No.${numberOf(p, i)} 보완필요`);
+        };
+      });
+    };
+    $('[data-a="cam"]', card).onclick = () => {
+      try { localStorage.setItem(AFTER_KEY, JSON.stringify({ pid: p.id, iid })); } catch (e) { }
+      if (N) N.takePhoto('a' + Date.now());
+      else { const i = it(); (i.after = i.after || []).push({ id: 'mock' + Date.now(), w: 1600, h: 1200 }); localStorage.removeItem(AFTER_KEY); touch(i); redrawCard(iid); }
+    };
+    $('[data-a="edit"]', card).onclick = () => { st.y = window.scrollY; go('item', { id: p.id, cat: it().cat, iid }); };
+  }
+  drawHead();
+  $$('#rvlist .rv').forEach(bind);
+  if (st.y && !ctx.restored) { ctx.restored = true; const y = st.y; st.y = 0; setTimeout(() => window.scrollTo(0, y), 0); }
+}
+
+function revCard(p, i) {
+  const c = CAT[i.cat], s = stOf(i);
+  const before = orderedPhotos(i), after = i.after || [];
+  const tiles = [...before.map((x, k) => ({ id: x.id, k, lb: '지적', cls: '' })), ...after.map((x, k) => ({ id: x.id, k: before.length + k, lb: '조치', cls: 'af' }))];
+  const one = tiles.length === 1;
+  const info = [i.action && `조치: ${esc(i.action)}`, i.company && `업체: ${esc(i.company)}`, i.actionDate && `일자: ${esc(i.actionDate)}`].filter(Boolean).join(' · ');
+  return `<div class="card rv s-${s}" id="rv-${i.id}" data-iid="${i.id}" style="--c:${c.color}">
+    <div class="rvtop"><span class="rvcat">${c.name}</span><span class="rvno">No.${numberOf(p, i)}</span>
+      <span class="rvwhere">${esc(i.floor)} · ${esc(i.location)}${i.equipment ? ' · ' + esc(i.equipment) : ''}</span>
+      <span class="rvst s-${s}">${s === 'ok' ? '✓ ' : s === 'ng' ? '! ' : ''}${STN[s]}</span></div>
+    ${tiles.length ? `<div class="rvph ${one ? 'one' : ''}">${tiles.map(t => `<button class="rvimg ${t.cls}" data-g="${t.k}" style="background-image:url('${thumbUrl(t.id)}')"><span>${t.lb}</span></button>`).join('')}</div>` : `<div class="rvnoph">사진 없음</div>`}
+    <div class="rvissue">${esc(i.issue) || '<span style="color:var(--ink3)">(내용 없음)</span>'}</div>
+    ${info ? `<div class="rvinfo">${info}</div>` : ''}
+    ${s === 'ng' && i.checkNote ? `<div class="rvnote"><b>보완 요청</b> ${esc(i.checkNote)}</div>` : ''}
+    <div class="rvact">
+      <button class="cam" data-a="cam">📷 조치사진${after.length ? ` <b>${after.length}</b>` : ''}</button>
+      <button class="ng ${s === 'ng' ? 'on' : ''}" data-a="ng">보완필요</button>
+      <button class="ok ${s === 'ok' ? 'on' : ''}" data-a="ok">${s === 'ok' ? '✓ 확인됨' : '✓ 확인'}</button>
+    </div>
+    <button class="rvedit" data-a="edit">상세 보기 · 수정 ›</button>
+  </div>`;
+}
+
+/** 조치사진: 검수 화면에서 찍은 사진을 해당 하자에 붙임 (앱이 재시작돼도 유지) */
+function attachAfterPhotos(arr) {
+  let t = null;
+  try { t = JSON.parse(localStorage.getItem(AFTER_KEY) || 'null'); } catch (e) { }
+  const p = t && getProject(t.pid), it = p && p.items.find(x => x.id === t.iid);
+  if (!it) return false;
+  it.after = it.after || [];
+  arr.forEach(x => it.after.push({ id: x.id, w: x.w, h: x.h }));
+  it.updatedAt = Date.now(); p.updatedAt = it.updatedAt;
+  saveDB();
+  try { localStorage.removeItem(AFTER_KEY); } catch (e) { }
+  const cur = stack[stack.length - 1];
+  if (cur && cur.name === 'review' && ctx.redrawCard) ctx.redrawCard(it.id);
+  toast(`조치사진 ${arr.length}장 추가 · No.${numberOf(p, it)}`);
+  return true;
+}
+
+// ======================================================================= 사진 크게 보기 (넘기기 · 확대)
+function gallery(list, start = 0, title = '') {
+  if (!list.length) return;
+  const d = document.createElement('div');
+  d.className = 'gallery';
+  d.innerHTML = `<div class="gtrack">${list.map(x => `<div class="gslide"><img src="${photoUrl(x.id)}" draggable="false" alt=""></div>`).join('')}</div>
+    <div class="gbar"><div class="gt"><b class="glabel"></b><span>${esc(title)}</span></div><span class="gidx"></span><button class="iconbtn gclose" aria-label="닫기">✕</button></div>
+    <div class="ghint">두 번 탭 / 두 손가락으로 확대</div>`;
+  $('#modal-root').appendChild(d);
+  const m = { el: d, onClose: null };
+  modals.push(m);
+  const track = $('.gtrack', d), imgs = $$('img', d);
+  let idx = Math.max(0, Math.min(start, list.length - 1));
+  const label = () => {
+    $('.glabel', d).textContent = list[idx].label || '';
+    $('.glabel', d).className = 'glabel ' + (list[idx].label === '조치 사진' ? 'af' : '');
+    $('.gidx', d).textContent = list.length > 1 ? `${idx + 1} / ${list.length}` : '';
+  };
+  requestAnimationFrame(() => { track.scrollLeft = idx * track.clientWidth; label(); });
+  label();
+  $('.gclose', d).onclick = () => closeTopModal();
+  setTimeout(() => { const h = $('.ghint', d); if (h) h.classList.add('off'); }, 1800);
+
+  // 확대/이동
+  let z = { s: 1, x: 0, y: 0 }, g = null, lastTap = 0;
+  const cur = () => imgs[idx];
+  const apply = () => {
+    const im = cur();
+    const maxX = Math.max(0, (im.clientWidth * z.s - track.clientWidth) / 2), maxY = Math.max(0, (im.clientHeight * z.s - track.clientHeight) / 2);
+    z.x = Math.max(-maxX, Math.min(maxX, z.x)); z.y = Math.max(-maxY, Math.min(maxY, z.y));
+    im.style.transform = z.s > 1 ? `translate(${z.x}px,${z.y}px) scale(${z.s})` : '';
+    track.classList.toggle('zoomed', z.s > 1);
+  };
+  const resetZoom = () => { imgs.forEach(im => im.style.transform = ''); z = { s: 1, x: 0, y: 0 }; track.classList.remove('zoomed'); };
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  track.addEventListener('scroll', () => {
+    if (z.s > 1) return;
+    const k = Math.round(track.scrollLeft / track.clientWidth);
+    if (k !== idx && k >= 0 && k < list.length) { idx = k; label(); }
+  });
+  track.addEventListener('touchstart', e => {
+    const t = e.touches;
+    if (t.length === 2) {
+      e.preventDefault();
+      g = { pinch: true, d: dist(t), s: z.s, x: z.x, y: z.y, mx: (t[0].clientX + t[1].clientX) / 2, my: (t[0].clientY + t[1].clientY) / 2 };
+      track.classList.add('zoomed');
+    } else if (t.length === 1) {
+      const now = Date.now();
+      if (now - lastTap < 280) {
+        e.preventDefault();
+        if (z.s > 1) resetZoom();
+        else {
+          const r = track.getBoundingClientRect();
+          z.s = 2.5; z.x = -(t[0].clientX - r.left - r.width / 2) * 1.5; z.y = -(t[0].clientY - r.top - r.height / 2) * 1.5; apply();
+        }
+        lastTap = 0; g = null; return;
+      }
+      lastTap = now;
+      g = z.s > 1 ? { pan: true, px: t[0].clientX, py: t[0].clientY, x: z.x, y: z.y } : null;
+    }
+  }, { passive: false });
+  track.addEventListener('touchmove', e => {
+    if (!g) return;
+    const t = e.touches;
+    if (g.pinch && t.length === 2) {
+      e.preventDefault();
+      const s = Math.max(1, Math.min(5, g.s * dist(t) / g.d));
+      const mx = (t[0].clientX + t[1].clientX) / 2, my = (t[0].clientY + t[1].clientY) / 2;
+      z.s = s; z.x = g.x * s / g.s + (mx - g.mx); z.y = g.y * s / g.s + (my - g.my); apply();
+    } else if (g.pan && t.length === 1) {
+      e.preventDefault();
+      z.x = g.x + t[0].clientX - g.px; z.y = g.y + t[0].clientY - g.py; apply();
+    }
+  }, { passive: false });
+  track.addEventListener('touchend', e => {
+    if (e.touches.length) return;
+    g = null;
+    if (z.s < 1.05) resetZoom();
+  });
+}
+
 // ======================================================================= 1단계: 층 선택
 function floorButtons(p, cat, selected) {
   const counts = {};
@@ -665,6 +911,7 @@ function vItem(app, params) {
         floor: src.floor || params.floor || '', location: src.location || params.location || '', equipment: src.equipment || '',
         issue: src.issue || '', photos: JSON.parse(JSON.stringify(src.photos || [])),
         company: src.company || '', action: src.action || '', actionDate: src.actionDate || '', done: !!src.done,
+        after: JSON.parse(JSON.stringify(src.after || [])), check: src.check || '', checkNote: src.checkNote || '',
         cat: src.cat || params.cat,
         xl: editing ? xlOf(editing) : [],
       };
@@ -672,6 +919,7 @@ function vItem(app, params) {
     }
   }
   const f = ctx.f;
+  if (!Array.isArray(f.after)) f.after = [];
   if (!Array.isArray(f.xl)) { f.xl = []; fillXl(f); }
   if (!CAT[f.cat]) f.cat = editing ? editing.cat : params.cat;
   const cat = f.cat, c = CAT[cat];
@@ -679,7 +927,7 @@ function vItem(app, params) {
   const no = editing ? (catChanged ? numberIn(p, cat, editing) : numberOf(p, editing)) : itemsOf(p, cat).length + 1;
   const locs = recentValues(p, 'location', i => i.floor === f.floor);
   const eqs = recentValues(p, 'equipment', i => i.cat === cat);
-  const showMore = editing && (f.company || f.action || f.actionDate || f.done);
+  const showMore = editing && (f.company || f.action || f.actionDate || f.done || f.after.length || f.check);
 
   app.innerHTML = topbar(`${editing ? '하자 수정' : '하자 등록'} · No.${no}`, esc(p.name),
       { right: editing ? `<button class="iconbtn" id="del" aria-label="삭제">${ICON.trash}</button>` : '' }) +
@@ -699,10 +947,14 @@ function vItem(app, params) {
       <div class="field"><label>현장 사진 <small>초록 <b style="color:var(--ok)">엑셀</b> 2장이 엑셀에 들어갑니다 · 눌러서 변경</small></label>
         <div class="photobtns"><button class="btn cam" id="cam">📷 사진 촬영</button><button class="btn" id="gal">🖼 앨범</button></div>
         <div class="photos" id="photos"></div></div>
-      <details class="more" ${showMore ? 'open' : ''}><summary>조치 정보 (업체 · 조치내역 · 완료)</summary>
+      <details class="more" ${showMore ? 'open' : ''}><summary>조치 정보 (업체 · 조치내역 · 조치사진 · 완료)</summary>
         <div class="field"><label>업체명</label><input class="input" id="company" value="${esc(f.company)}" placeholder="예: 영강, 직영"></div>
         <div class="field"><label>조치 내역</label><textarea class="input" id="action" rows="2" placeholder="예: 손보기 작업 완료">${esc(f.action)}</textarea></div>
         <div class="field"><label>조치일자</label><input class="input" id="actionDate" value="${esc(f.actionDate)}" placeholder="예: 2026-11-20 / 6월 8일 완료 예정"></div>
+        <div class="field"><label>조치 사진 <small>앞의 2장이 엑셀 조치사진 칸에 들어갑니다</small></label>
+          <div class="photobtns"><button class="btn" id="acam">📷 조치사진 촬영</button><button class="btn" id="agal">🖼 앨범</button></div>
+          <div class="photos" id="aphotos"></div></div>
+        ${f.check === 'ng' ? `<div class="field"><label>보완 요청 <small>검수에서 보완필요로 표시됨</small></label><textarea class="input" id="checkNote" rows="2">${esc(f.checkNote)}</textarea></div>` : ''}
         <label class="check"><input type="checkbox" id="done" ${f.done ? 'checked' : ''}> 조치 완료</label>
       </details>
     </div>
@@ -718,7 +970,7 @@ function vItem(app, params) {
       <span class="num">${i + 1}</span><button class="del" data-pdel="${ph.id}">×</button>
       <button class="xlbtn ${k >= 0 ? 'on' : ''}" data-xl="${ph.id}">${k >= 0 ? `✓ 엑셀 사진${k + 1}` : '＋ 엑셀'}</button></div>`;
     }).join('');
-    $$('.ph').forEach(el => el.onclick = e => { if (!e.target.closest('.del') && !e.target.closest('.xlbtn')) lightbox(el.dataset.pid); });
+    $$('#photos .ph').forEach((el, k) => el.onclick = e => { if (!e.target.closest('.del') && !e.target.closest('.xlbtn')) gallery(f.photos.map(x => ({ id: x.id, label: '지적 사진' })), k); });
     $$('[data-xl]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       const pid = b.dataset.xl;
@@ -727,7 +979,7 @@ function vItem(app, params) {
       else f.xl.push(pid);
       ctx.dirty = true; saveDraft(); renderPhotos();
     });
-    $$('[data-pdel]').forEach(b => b.onclick = async e => {
+    $$('#photos [data-pdel]').forEach(b => b.onclick = async e => {
       e.stopPropagation();
       if (!await confirmDialog('사진 삭제', '이 사진을 삭제할까요?', '삭제', true)) return;
       const pid = b.dataset.pdel;
@@ -738,11 +990,26 @@ function vItem(app, params) {
       ctx.dirty = true; saveDraft(); renderPhotos();
     });
   };
+  const renderAfter = () => {
+    $('#aphotos').innerHTML = f.after.map((ph, i) => `<div class="ph ${i < 2 ? 'inxl af' : ''}" data-pid="${ph.id}" style="background-image:url('${thumbUrl(ph.id)}')">
+      <span class="num">${i + 1}</span><button class="del" data-adel="${ph.id}">×</button>${i < 2 ? `<span class="xlbtn on af">엑셀 조치사진${i + 1}</span>` : ''}</div>`).join('');
+    $$('#aphotos .ph').forEach((el, k) => el.onclick = e => { if (!e.target.closest('.del')) gallery(f.after.map(x => ({ id: x.id, label: '조치 사진' })), k); });
+    $$('[data-adel]').forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      if (!await confirmDialog('조치사진 삭제', '이 사진을 삭제할까요?', '삭제', true)) return;
+      const pid = b.dataset.adel;
+      f.after = f.after.filter(x => x.id !== pid);
+      if (ctx.newPhotos.includes(pid)) { ctx.newPhotos = ctx.newPhotos.filter(x => x !== pid); N && N.deletePhoto(pid); }
+      else ctx.removed.push(pid);
+      ctx.dirty = true; saveDraft(); renderAfter();
+    });
+  };
   renderPhotos();
-  ctx.renderPhotos = renderPhotos;
+  renderAfter();
+  ctx.renderPhotos = () => { renderPhotos(); renderAfter(); };
 
-  ['location', 'equipment', 'issue', 'company', 'action', 'actionDate'].forEach(k => {
-    $('#' + k).addEventListener('input', e => { f[k] = e.target.value; ctx.dirty = true; saveDraft(); });
+  ['location', 'equipment', 'issue', 'company', 'action', 'actionDate', 'checkNote'].forEach(k => {
+    if ($('#' + k)) $('#' + k).addEventListener('input', e => { f[k] = e.target.value; ctx.dirty = true; saveDraft(); });
   });
   $('#done').onchange = e => { f.done = e.target.checked; ctx.dirty = true; saveDraft(); };
   $$('[data-set]', app).forEach(b => b.onclick = () => {
@@ -775,8 +1042,15 @@ function vItem(app, params) {
   };
   const reqId = 'r' + Date.now();
   ctx.reqId = reqId;
-  $('#cam').onclick = () => { saveDraft(); if (N) N.takePhoto(reqId); else mockPhoto(); };
-  $('#gal').onclick = () => { saveDraft(); if (N) N.pickPhotos(reqId); else mockPhoto(); };
+  const shoot = (dest, gal) => {
+    f._dest = dest; saveDraft();
+    try { localStorage.removeItem(AFTER_KEY); } catch (e) { }
+    if (N) gal ? N.pickPhotos(reqId) : N.takePhoto(reqId); else mockPhoto();
+  };
+  $('#cam').onclick = () => shoot('photos', false);
+  $('#gal').onclick = () => shoot('photos', true);
+  $('#acam').onclick = () => shoot('after', false);
+  $('#agal').onclick = () => shoot('after', true);
 
   const doSave = next => {
     if (!f.floor) { toast('층을 선택하세요'); return; }
@@ -785,7 +1059,9 @@ function vItem(app, params) {
     const now = Date.now();
     const data = {
       floor: f.floor.trim(), location: f.location.trim(), equipment: f.equipment.trim(), issue: f.issue.trim(), photos: f.photos,
-      company: f.company.trim(), action: f.action.trim(), actionDate: f.actionDate.trim(), done: f.done, updatedAt: now, cat, xl: f.xl.filter(x => f.photos.some(ph => ph.id === x)).slice(0, 2),
+      company: f.company.trim(), action: f.action.trim(), actionDate: f.actionDate.trim(), done: f.done, updatedAt: now, cat,
+      after: f.after, checkNote: (f.checkNote || '').trim(),
+      check: f.done ? (f.check === 'ng' || f.check === 'ok' ? 'ok' : f.check) : (f.check === 'ok' ? '' : f.check), xl: f.xl.filter(x => f.photos.some(ph => ph.id === x)).slice(0, 2),
     };
     if (editing) Object.assign(editing, data);
     else p.items.push(Object.assign({ id: uid(), createdAt: now }, data));
@@ -806,7 +1082,7 @@ function vItem(app, params) {
   if (!editing) $('#savenext').onclick = () => doSave(true);
   if (editing) $('#del').onclick = async () => {
     if (!await confirmDialog('하자 삭제', `No.${no} 항목과 사진을 삭제할까요?\n(이후 번호가 하나씩 당겨집니다)`, '삭제', true)) return;
-    [...(editing.photos || []).map(x => x.id), ...ctx.newPhotos].forEach(pid => N && N.deletePhoto(pid));
+    [...(editing.photos || []), ...(editing.after || [])].map(x => x.id).concat(ctx.newPhotos).forEach(pid => N && N.deletePhoto(pid));
     p.items = p.items.filter(i => i !== editing);
     p.updatedAt = Date.now();
     saveDB(); clearDraft(); ctx.dirty = false;
@@ -822,20 +1098,25 @@ window.onNativePhotos = function () {
   try { arr = JSON.parse(N.takePendingPhotos() || '[]'); } catch (e) { }
   const cur = stack[stack.length - 1];
   if (!arr.length) return;
-  if (!cur || cur.name !== 'item' || !ctx.f) { arr.forEach(x => N.deletePhoto(x.id)); return; }
-  arr.forEach(x => { ctx.f.photos.push({ id: x.id, w: x.w, h: x.h }); ctx.newPhotos.push(x.id); });
-  fillXl(ctx.f);
+  if (!cur || cur.name !== 'item' || !ctx.f) {
+    if (!attachAfterPhotos(arr)) arr.forEach(x => N.deletePhoto(x.id));
+    return;
+  }
+  const after = ctx.f._dest === 'after';
+  arr.forEach(x => { (after ? ctx.f.after : ctx.f.photos).push({ id: x.id, w: x.w, h: x.h }); ctx.newPhotos.push(x.id); });
+  if (!after) fillXl(ctx.f);
   ctx.dirty = true;
   saveDraft();
   if (ctx.renderPhotos) ctx.renderPhotos();
-  toast(`사진 ${arr.length}장 추가됨`);
+  toast(`${after ? '조치사진' : '사진'} ${arr.length}장 추가됨`);
 };
 window.onPhotoBusy = function (on) { $('#busy').classList.toggle('hidden', !on); };
 
 // 브라우저 미리보기용 가짜 사진
 function mockPhoto() {
   const id = 'mock' + Date.now();
-  ctx.f.photos.push({ id, w: 1600, h: 1200 }); ctx.newPhotos.push(id); fillXl(ctx.f); ctx.dirty = true; ctx.renderPhotos();
+  if (ctx.f._dest === 'after') ctx.f.after.push({ id, w: 1600, h: 1200 }); else { ctx.f.photos.push({ id, w: 1600, h: 1200 }); fillXl(ctx.f); }
+  ctx.newPhotos.push(id); ctx.dirty = true; ctx.renderPhotos();
 }
 
 // ======================================================================= 내보내기
@@ -846,9 +1127,9 @@ function vExport(app, { id }) {
     ctx.o = { excel: true, photoMode: DB.settings.photoMode || 'with', xlq: DB.settings.excelQuality || 'std', pmode: DB.settings.portraitMode || 'fit', cats: has.length ? has : CATS.map(c => c.key) };
   }
   const o = ctx.o;
-  const nPhotos = p.items.filter(i => o.cats.includes(i.cat)).reduce((s, i) => s + (i.photos || []).length, 0);
+  const nPhotos = p.items.filter(i => o.cats.includes(i.cat)).reduce((s, i) => s + (i.photos || []).length + (i.after || []).length, 0);
   const nItems = p.items.filter(i => o.cats.includes(i.cat)).length;
-  const nXl = p.items.filter(i => o.cats.includes(i.cat)).reduce((s, i) => s + xlOf(i).length, 0);
+  const nXl = p.items.filter(i => o.cats.includes(i.cat)).reduce((s, i) => s + xlOf(i).length + Math.min(2, (i.after || []).length), 0);
   const estMB = q => Math.max(0.1, (nXl * XLQ[q].kb + 30) / 1024).toFixed(1);
   const radio = (v, t, d) => `<label class="opt"><input type="radio" name="pm" value="${v}" ${o.photoMode === v ? 'checked' : ''}><div><div class="t">${t}</div><div class="d">${d}</div></div></label>`;
   app.innerHTML = topbar('내보내기', esc(p.name)) +
@@ -932,8 +1213,8 @@ function vExport(app, { id }) {
         key: c.key, name: c.name, title: c.title, summary: c.summary,
         items: itemsOf(p, c.key).map((i, idx) => ({
           no: idx + 1, floor: i.floor, location: i.location, equipment: i.equipment, issue: i.issue,
-          action: i.action, company: i.company, actionDate: i.actionDate, done: !!i.done,
-          createdAt: fmtTime(i.createdAt), photos: (i.photos || []).map(x => x.id), xl: xlOf(i),
+          action: i.action, company: i.company, actionDate: i.actionDate, done: !!i.done, check: i.check || '', checkNote: i.checkNote || '',
+          createdAt: fmtTime(i.createdAt), photos: (i.photos || []).map(x => x.id), xl: xlOf(i), after: (i.after || []).map(x => x.id),
         })),
       })),
     };
@@ -1027,7 +1308,7 @@ window.onBackupImported = function (r) {
     DB.settings.seededW4 = true;
     saveDB();
     const keep = [];
-    DB.projects.forEach(p => p.items.forEach(i => (i.photos || []).forEach(ph => keep.push(ph.id))));
+    DB.projects.forEach(p => p.items.forEach(i => [...(i.photos || []), ...(i.after || [])].forEach(ph => keep.push(ph.id))));
     if (N) N.cleanupPhotos(JSON.stringify(keep));
     clearDraft();
     setTab('home');

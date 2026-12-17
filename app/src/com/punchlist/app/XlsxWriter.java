@@ -36,6 +36,11 @@ public class XlsxWriter {
         public String floor = "", location = "", equipment = "", issue = "";
         public String action = "", company = "", actionDate = "";
         public boolean done;
+        /** 검수 결과: "" | "ok" | "ng"(보완필요) */
+        public String check = "", checkNote = "";
+        /** 조치(후) 사진 — 엑셀 조치사진 1·2 칸 (앞의 2장) */
+        public List<String> afterIds = new ArrayList<String>();
+        public List<String> afterPhotos() { return afterIds.size() <= 2 ? afterIds : afterIds.subList(0, 2); }
         public List<String> photoIds = new ArrayList<String>();
         /** 엑셀 현장사진 1·2 로 넣을 사진 (비어 있으면 앞의 2장) */
         public List<String> excelPhotoIds = new ArrayList<String>();
@@ -94,7 +99,7 @@ public class XlsxWriter {
 
         int sheetCount = cats.size() + 1;
         int totalPhotos = 0;
-        for (Category c : cats) for (Item it : c.items) totalPhotos += it.excelPhotos().size();
+        for (Category c : cats) for (Item it : c.items) totalPhotos += it.excelPhotos().size() + it.afterPhotos().size();
 
         // 사진/드로잉
         int imageNo = 0, donePhotos = 0;
@@ -109,9 +114,12 @@ public class XlsxWriter {
             int picNo = 0;
             for (int r = 0; r < c.items.size(); r++) {
                 Item it = c.items.get(r);
-                List<String> xl = it.excelPhotos();
+                List<String> xl = new ArrayList<String>(it.excelPhotos());
+                int nBefore = xl.size();
+                xl.addAll(it.afterPhotos());
                 int n = xl.size();
                 for (int p = 0; p < n; p++) {
+                    int col = p < nBefore ? 5 + p : 10 + (p - nBefore); // F,G = 현장사진 / K,L = 조치사진
                     Img img = null;
                     try { img = images == null ? null : images.load(xl.get(p)); } catch (IOException e) { img = null; }
                     donePhotos++;
@@ -124,7 +132,7 @@ public class XlsxWriter {
                     drawingRels.append("<Relationship Id=\"rId").append(picNo)
                             .append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"../media/")
                             .append(media).append("\"/>");
-                    drawing.append(picAnchor(picNo, 5 + p, 3 + r, img.width, img.height, cropPortrait));
+                    drawing.append(picAnchor(picNo, col, 3 + r, img.width, img.height, cropPortrait));
                 }
             }
             boolean hasDrawing = picNo > 0;
@@ -326,11 +334,11 @@ public class XlsxWriter {
               .append(str("D" + r, it.equipment, S_CELL_C))
               .append(str("E" + r, it.issue, S_CELL_WRAP))
               .append(empty("F" + r, S_CELL_C)).append(empty("G" + r, S_CELL_C))
-              .append(str("H" + r, it.action, S_CELL_WRAP))
+              .append(str("H" + r, actionText(it), S_CELL_WRAP))
               .append(str("I" + r, it.company, S_CELL_C))
               .append(str("J" + r, it.actionDate, S_CELL_C))
               .append(empty("K" + r, S_CELL_C)).append(empty("L" + r, S_CELL_C))
-              .append(str("N" + r, it.done ? "완료" : "", S_DONE))
+              .append(str("N" + r, it.done ? "완료" : "ng".equals(it.check) ? "보완" : "", S_DONE))
               .append("</row>");
         }
         sb.append("</sheetData>");
@@ -370,6 +378,12 @@ public class XlsxWriter {
      * 가로 사진: 칸을 꽉 채움 (비율이 다르면 엑셀 '자르기'로 가장자리만 잘라냄 — 원본은 파일에 그대로 남음)
      * 세로 사진: cropPortrait 이면 위아래를 잘라 채움, 아니면 전체가 보이게 가운데 배치
      */
+    /** 조치 내역 + 보완 요청 메모 */
+    static String actionText(Item it) {
+        if (!"ng".equals(it.check) || it.checkNote.length() == 0) return it.action;
+        return (it.action.length() > 0 ? it.action + "\n" : "") + "[보완요청] " + it.checkNote;
+    }
+
     static String picAnchor(int id, int col, int row, int imgW, int imgH, boolean cropPortrait) {
         double colPx = colWidthPx(COL_W[col]);
         double rowPx = ROW_H_PT * 96.0 / 72.0;

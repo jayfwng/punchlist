@@ -85,6 +85,10 @@ public class Exporter {
                 it.company = o.optString("company", "");
                 it.actionDate = o.optString("actionDate", "");
                 it.done = o.optBoolean("done", false);
+                it.check = o.optString("check", "");
+                it.checkNote = o.optString("checkNote", "");
+                JSONArray af = o.optJSONArray("after");
+                if (af != null) for (int k = 0; k < af.length(); k++) it.afterIds.add(af.getString(k));
                 JSONArray ph = o.optJSONArray("photos");
                 if (ph != null) for (int k = 0; k < ph.length(); k++) it.photoIds.add(ph.getString(k));
                 JSONArray xl = o.optJSONArray("xl");
@@ -109,7 +113,7 @@ public class Exporter {
         Result res = new Result();
 
         int totalPhotos = 0;
-        if (!"none".equals(photoMode)) for (Row r : rows) totalPhotos += r.item.photoIds.size() * ("both".equals(photoMode) ? 2 : 1);
+        if (!"none".equals(photoMode)) for (Row r : rows) totalPhotos += (r.item.photoIds.size() + r.item.afterIds.size()) * ("both".equals(photoMode) ? 2 : 1);
 
         ZipOutputStream zip = null;
         File zipFile = null;
@@ -163,11 +167,14 @@ public class Exporter {
                 Set<String> used = new HashSet<String>();
                 for (Row r : rows) {
                     XlsxWriter.Item it = r.item;
-                    for (int k = 0; k < it.photoIds.size(); k++) {
-                        File f = new File(photoDir, it.photoIds.get(k) + ".jpg");
+                    int nb = it.photoIds.size(), na = it.afterIds.size();
+                    for (int k = 0; k < nb + na; k++) {
+                        boolean after = k >= nb;
+                        File f = new File(photoDir, (after ? it.afterIds.get(k - nb) : it.photoIds.get(k)) + ".jpg");
                         if (!f.exists()) continue;
                         String base = String.format(Locale.KOREA, "%03d_%s_%s", it.no, safe(it.floor), safe(it.location));
-                        if (it.photoIds.size() > 1) base += "_" + (k + 1);
+                        if (after) base += "_조치" + (na > 1 ? "_" + (k - nb + 1) : "");
+                        else if (nb > 1) base += "_" + (k + 1);
                         String[] modes = "both".equals(photoMode) ? new String[]{"with", "without"} : new String[]{photoMode};
                         for (String m : modes) {
                             String sub = r.catName + ("both".equals(photoMode) ? ("/" + ("with".equals(m) ? "워터마크" : "원본")) : "");
@@ -179,7 +186,7 @@ public class Exporter {
                             if ("with".equals(m)) {
                                 PhotoUtil.Watermark wm = new PhotoUtil.Watermark();
                                 wm.building = building; wm.floor = it.floor; wm.location = it.location;
-                                wm.category = r.catName; wm.equipment = it.equipment; wm.issue = it.issue;
+                                wm.category = r.catName; wm.equipment = it.equipment; wm.issue = after ? "[조치 후] " + it.issue : it.issue;
                                 wm.date = r.createdAt; wm.no = it.no;
                                 data = PhotoUtil.watermarked(f, wm);
                             } else {

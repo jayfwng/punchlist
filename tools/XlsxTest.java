@@ -31,6 +31,9 @@ public class XlsxTest {
         for (int p = 0; p < 4; p++) sel.photoIds.add("Lsel_" + p);
         sel.excelPhotoIds.add("Lsel_2"); sel.excelPhotoIds.add("Lsel_0");
         cats.get(1).items.add(sel);
+        // 조치사진 3장(앞의 2장만 K,L) + 보완필요 메모
+        sel.afterIds.add("Laft_0"); sel.afterIds.add("Laft_1"); sel.afterIds.add("Laft_2");
+        sel.action = "재도장"; sel.check = "ng"; sel.checkNote = "얼룩 남음";
         final java.util.List<String> loaded = new ArrayList<>();
         XlsxWriter w = new XlsxWriter("테스트빌딩 A동", "2026-11-10", "홍길동", cats);
         w.setCropPortrait(a.length > 1 && "crop".equals(a[1]));
